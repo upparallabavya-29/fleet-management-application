@@ -1,4 +1,5 @@
-const supabase = require('../config/supabase');
+const VehicleModel = require('../models/vehicle.model');
+const UserModel = require('../models/user.model');
 
 const addVehicle = async (req, res) => {
     try {
@@ -9,13 +10,9 @@ const addVehicle = async (req, res) => {
         }
 
         // 1. Verify Owner matches owner_id and has role 'owner'
-        const { data: user, error: userError } = await supabase
-            .from('users')
-            .select('role')
-            .eq('id', owner_id)
-            .single();
+        const user = await UserModel.findById(owner_id);
 
-        if (userError || !user) {
+        if (!user) {
             return res.status(404).json({ message: 'Owner not found.' });
         }
 
@@ -24,29 +21,23 @@ const addVehicle = async (req, res) => {
         }
 
         // 2. Create Vehicle
-        const { data: newVehicle, error: createError } = await supabase
-            .from('vehicles')
-            .insert([
-                {
-                    name,
-                    registration_number,
-                    allowed_passengers,
-                    rate_per_km,
-                    owner_id,
-                    isAvailable: true // Default
-                }
-            ])
-            .select();
-
-        if (createError) {
+        try {
+            const newVehicle = await VehicleModel.create({
+                name,
+                registration_number,
+                allowed_passengers,
+                rate_per_km,
+                owner_id,
+                isAvailable: true
+            });
+            res.status(201).json({ message: 'Vehicle added successfully', vehicle: newVehicle });
+        } catch (createError) {
             console.error('Error creating vehicle:', createError);
             if (createError.code === '23505') { // Unique violation
                 return res.status(400).json({ message: 'Registration number already exists.' });
             }
-            return res.status(500).json({ message: 'Failed to create vehicle.' });
+            throw createError;
         }
-
-        res.status(201).json({ message: 'Vehicle added successfully', vehicle: newVehicle[0] });
 
     } catch (err) {
         console.error('Unexpected error:', err);
@@ -64,13 +55,9 @@ const assignDriver = async (req, res) => {
         }
 
         // 1. Verify Vehicle exists and belongs to owner
-        const { data: vehicle, error: vehicleError } = await supabase
-            .from('vehicles')
-            .select('owner_id')
-            .eq('id', vehicleId)
-            .single();
+        const vehicle = await VehicleModel.findById(vehicleId);
 
-        if (vehicleError || !vehicle) {
+        if (!vehicle) {
             return res.status(404).json({ message: 'Vehicle not found.' });
         }
 
@@ -79,13 +66,9 @@ const assignDriver = async (req, res) => {
         }
 
         // 2. Verify Driver exists and has role 'driver'
-        const { data: driver, error: driverError } = await supabase
-            .from('users')
-            .select('role')
-            .eq('id', driver_id)
-            .single();
+        const driver = await UserModel.findById(driver_id);
 
-        if (driverError || !driver) {
+        if (!driver) {
             return res.status(404).json({ message: 'Driver not found.' });
         }
 
@@ -94,18 +77,9 @@ const assignDriver = async (req, res) => {
         }
 
         // 3. Update Vehicle
-        const { data: updatedVehicle, error: updateError } = await supabase
-            .from('vehicles')
-            .update({ driver_id })
-            .eq('id', vehicleId)
-            .select();
+        const updatedVehicle = await VehicleModel.update(vehicleId, { driver_id });
 
-        if (updateError) {
-            console.error('Error assigning driver:', updateError);
-            return res.status(500).json({ message: 'Failed to assign driver.' });
-        }
-
-        res.status(200).json({ message: 'Driver assigned successfully', vehicle: updatedVehicle[0] });
+        res.status(200).json({ message: 'Driver assigned successfully', vehicle: updatedVehicle });
 
     } catch (err) {
         console.error('Unexpected error:', err);
@@ -117,13 +91,9 @@ const getVehicle = async (req, res) => {
     try {
         const { vehicleId } = req.params;
 
-        const { data: vehicle, error } = await supabase
-            .from('vehicles')
-            .select('*')
-            .eq('id', vehicleId)
-            .single();
+        const vehicle = await VehicleModel.findById(vehicleId);
 
-        if (error) {
+        if (!vehicle) {
             return res.status(404).json({ message: 'Vehicle not found.' });
         }
 
@@ -131,6 +101,9 @@ const getVehicle = async (req, res) => {
 
     } catch (err) {
         console.error('Unexpected error:', err);
+        if (err.code === 'PGRST116') {
+            return res.status(404).json({ message: 'Vehicle not found.' });
+        }
         res.status(500).json({ message: 'Internal Server Error' });
     }
 };

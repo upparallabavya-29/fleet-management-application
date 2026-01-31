@@ -1,4 +1,5 @@
-const supabase = require('../config/supabase');
+const TripModel = require('../models/trip.model');
+const VehicleModel = require('../models/vehicle.model');
 
 const createTrip = async (req, res) => {
     try {
@@ -10,13 +11,9 @@ const createTrip = async (req, res) => {
         }
 
         // 1. Check Vehicle Availability and Capacity
-        const { data: vehicle, error: vehicleError } = await supabase
-            .from('vehicles')
-            .select('isAvailable, allowed_passengers')
-            .eq('id', vehicle_id)
-            .single();
+        const vehicle = await VehicleModel.findById(vehicle_id);
 
-        if (vehicleError || !vehicle) {
+        if (!vehicle) {
             return res.status(404).json({ message: 'Vehicle not found.' });
         }
 
@@ -29,42 +26,26 @@ const createTrip = async (req, res) => {
         }
 
         // 2. Create Trip
-        const { data: newTrip, error: createError } = await supabase
-            .from('trips')
-            .insert([
-                {
-                    customer_id,
-                    vehicle_id,
-                    start_date,
-                    location,
-                    distance_km,
-                    passengers,
-                    isCompleted: false
-                }
-            ])
-            .select();
-
-        if (createError) {
-            console.error('Error creating trip:', createError);
-            return res.status(500).json({ message: 'Failed to create trip.' });
-        }
+        const newTrip = await TripModel.create({
+            customer_id,
+            vehicle_id,
+            start_date,
+            location,
+            distance_km,
+            passengers,
+            isCompleted: false
+        });
 
         // 3. Update Vehicle Availability
-        const { error: updateError } = await supabase
-            .from('vehicles')
-            .update({ isAvailable: false })
-            .eq('id', vehicle_id);
+        await VehicleModel.update(vehicle_id, { isAvailable: false });
 
-        if (updateError) {
-            console.error('Error updating vehicle availability:', updateError);
-            // Ideally should rollback trip creation here
-            return res.status(500).json({ message: 'Trip created but failed to update vehicle status.' });
-        }
-
-        res.status(201).json({ message: 'Trip created successfully', trip: newTrip[0] });
+        res.status(201).json({ message: 'Trip created successfully', trip: newTrip });
 
     } catch (err) {
         console.error('Unexpected error:', err);
+        if (err.code === 'PGRST116') {
+            return res.status(404).json({ message: 'Vehicle not found (or other DB error).' });
+        }
         res.status(500).json({ message: 'Internal Server Error' });
     }
 };
@@ -72,17 +53,13 @@ const createTrip = async (req, res) => {
 const getTrip = async (req, res) => {
     try {
         const { tripId } = req.params;
-        const { data: trip, error } = await supabase
-            .from('trips')
-            .select('*')
-            .eq('id', tripId)
-            .single();
-
-        if (error) {
-            return res.status(404).json({ message: 'Trip not found.' });
-        }
+        const trip = await TripModel.findById(tripId);
         res.status(200).json({ trip });
     } catch (err) {
+        if (err.code === 'PGRST116') {
+            return res.status(404).json({ message: 'Trip not found.' });
+        }
+        console.error('Error:', err);
         res.status(500).json({ message: 'Internal Server Error' });
     }
 };
@@ -92,17 +69,10 @@ const updateTrip = async (req, res) => {
         const { tripId } = req.params;
         const updates = req.body;
 
-        const { data: updatedTrip, error } = await supabase
-            .from('trips')
-            .update(updates)
-            .eq('id', tripId)
-            .select();
-
-        if (error) {
-            return res.status(500).json({ message: 'Failed to update trip.' });
-        }
-        res.status(200).json({ message: 'Trip updated', trip: updatedTrip[0] });
+        const updatedTrip = await TripModel.update(tripId, updates);
+        res.status(200).json({ message: 'Trip updated', trip: updatedTrip });
     } catch (err) {
+        console.error('Error:', err);
         res.status(500).json({ message: 'Internal Server Error' });
     }
 };
@@ -112,33 +82,22 @@ const deleteTrip = async (req, res) => {
         const { tripId } = req.params;
 
         // Check trip status first to release vehicle if needed
-        const { data: trip, error: fetchError } = await supabase
-            .from('trips')
-            .select('vehicle_id, isCompleted')
-            .eq('id', tripId)
-            .single();
-
-        if (fetchError || !trip) {
-            return res.status(404).json({ message: 'Trip not found.' });
-        }
+        const trip = await TripModel.findById(tripId);
 
         // Delete trip
-        const { error: deleteError } = await supabase
-            .from('trips')
-            .delete()
-            .eq('id', tripId);
-
-        if (deleteError) {
-            return res.status(500).json({ message: 'Failed to delete trip.' });
-        }
+        await TripModel.delete(tripId);
 
         // Release vehicle if trip was not completed
         if (!trip.isCompleted) {
-            await supabase.from('vehicles').update({ isAvailable: true }).eq('id', trip.vehicle_id);
+            await VehicleModel.update(trip.vehicle_id, { isAvailable: true });
         }
 
         res.status(200).json({ message: 'Trip deleted successfully' });
     } catch (err) {
+        if (err.code === 'PGRST116') {
+            return res.status(404).json({ message: 'Trip not found.' });
+        }
+        console.error('Error:', err);
         res.status(500).json({ message: 'Internal Server Error' });
     }
 };
@@ -148,64 +107,39 @@ const endTrip = async (req, res) => {
         const { tripId } = req.params;
 
         // 1. Get Trip Details
-        const { data: trip, error: tripError } = await supabase
-            .from('trips')
-            .select('*')
-            .eq('id', tripId)
-            .single();
-
-        if (tripError || !trip) {
-            return res.status(404).json({ message: 'Trip not found.' });
-        }
+        const trip = await TripModel.findById(tripId);
 
         if (trip.isCompleted) {
             return res.status(400).json({ message: 'Trip is already completed.' });
         }
 
         // 2. Get Vehicle Details (Rate per km)
-        const { data: vehicle, error: vehicleError } = await supabase
-            .from('vehicles')
-            .select('rate_per_km')
-            .eq('id', trip.vehicle_id)
-            .single();
-
-        if (vehicleError || !vehicle) {
-            return res.status(404).json({ message: 'Vehicle details not found.' });
-        }
+        const vehicle = await VehicleModel.findById(trip.vehicle_id);
 
         // 3. Calculate Cost
         const tripCost = trip.distance_km * vehicle.rate_per_km;
 
         // 4. Update Trip
-        const { data: updatedTrip, error: updateTripError } = await supabase
-            .from('trips')
-            .update({
-                isCompleted: true,
-                tripCost: tripCost,
-                end_date: new Date().toISOString()
-            })
-            .eq('id', tripId)
-            .select();
-
-        if (updateTripError) {
-            console.error('Error ending trip:', updateTripError);
-            return res.status(500).json({ message: 'Failed to end trip.' });
-        }
+        const updatedTrip = await TripModel.update(tripId, {
+            isCompleted: true,
+            tripCost: tripCost,
+            end_date: new Date().toISOString()
+        });
 
         // 5. Update Vehicle Availability
-        await supabase
-            .from('vehicles')
-            .update({ isAvailable: true })
-            .eq('id', trip.vehicle_id);
+        await VehicleModel.update(trip.vehicle_id, { isAvailable: true });
 
         res.status(200).json({
             message: 'Trip ended successfully',
-            trip: updatedTrip[0],
+            trip: updatedTrip,
             cost: tripCost
         });
 
     } catch (err) {
         console.error('Unexpected error:', err);
+        if (err.code === 'PGRST116') {
+            return res.status(404).json({ message: 'Resource not found.' });
+        }
         res.status(500).json({ message: 'Internal Server Error' });
     }
 };

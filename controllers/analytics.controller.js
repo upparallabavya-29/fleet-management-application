@@ -1,34 +1,30 @@
-const supabase = require('../config/supabase');
+const UserModel = require('../models/user.model');
+const VehicleModel = require('../models/vehicle.model');
+const TripModel = require('../models/trip.model');
 
 const getAnalytics = async (req, res) => {
     try {
         // Execute queries in parallel
         const [
-            customers,
-            owners,
-            drivers,
-            vehicles,
-            trips
+            customersCount,
+            ownersCount,
+            driversCount,
+            vehiclesCount,
+            tripsCount
         ] = await Promise.all([
-            supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'customer'),
-            supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'owner'),
-            supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'driver'),
-            supabase.from('vehicles').select('*', { count: 'exact', head: true }),
-            supabase.from('trips').select('*', { count: 'exact', head: true })
+            UserModel.countByRole('customer'),
+            UserModel.countByRole('owner'),
+            UserModel.countByRole('driver'),
+            VehicleModel.count(),
+            TripModel.count()
         ]);
 
-        // Check for errors
-        if (customers.error || owners.error || drivers.error || vehicles.error || trips.error) {
-            console.error('Error fetching analytics');
-            return res.status(500).json({ message: 'Failed to fetch analytics.' });
-        }
-
         res.status(200).json({
-            totalCustomers: customers.count,
-            totalOwners: owners.count,
-            totalDrivers: drivers.count,
-            totalVehicles: vehicles.count,
-            totalTrips: trips.count
+            totalCustomers: customersCount,
+            totalOwners: ownersCount,
+            totalDrivers: driversCount,
+            totalVehicles: vehiclesCount,
+            totalTrips: tripsCount
         });
 
     } catch (err) {

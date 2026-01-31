@@ -1,4 +1,4 @@
-const supabase = require('../config/supabase');
+const UserModel = require('../models/user.model');
 
 const signUp = async (req, res) => {
     try {
@@ -15,35 +15,16 @@ const signUp = async (req, res) => {
         }
 
         // 2. Check if email already exists
-        const { data: existingUser, error: checkError } = await supabase
-            .from('users')
-            .select('email')
-            .eq('email', email)
-            .single();
-
-        if (checkError && checkError.code !== 'PGRST116') { // PGRST116 is 'not found' which is good here
-            console.error('Error checking user:', checkError);
-            return res.status(500).json({ message: 'Internal Server Error' });
-        }
+        const existingUser = await UserModel.findByEmail(email);
 
         if (existingUser) {
             return res.status(400).json({ message: 'Email already exists.' });
         }
 
         // 3. Create User
-        const { data: newUser, error: createError } = await supabase
-            .from('users')
-            .insert([
-                { name, email, password, role } // Storing raw password as per requirement
-            ])
-            .select();
+        const newUser = await UserModel.create({ name, email, password, role });
 
-        if (createError) {
-            console.error('Error creating user:', createError);
-            return res.status(500).json({ message: 'Failed to create user.' });
-        }
-
-        res.status(201).json({ message: 'User signed up successfully', user: newUser[0] });
+        res.status(201).json({ message: 'User signed up successfully', user: newUser });
 
     } catch (err) {
         console.error('Unexpected error:', err);
