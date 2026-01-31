@@ -4,7 +4,6 @@ const TripModel = require('../models/trip.model');
 
 const getAnalytics = async (req, res) => {
     try {
-        // Execute queries in parallel
         const [
             customersCount,
             ownersCount,

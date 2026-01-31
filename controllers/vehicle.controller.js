@@ -9,7 +9,6 @@ const addVehicle = async (req, res) => {
             return res.status(400).json({ message: 'All fields are required.' });
         }
 
-        // 1. Verify Owner matches owner_id and has role 'owner'
         const user = await UserModel.findById(owner_id);
 
         if (!user) {
@@ -20,7 +19,6 @@ const addVehicle = async (req, res) => {
             return res.status(403).json({ message: 'Only owners can create vehicles.' });
         }
 
-        // 2. Create Vehicle
         try {
             const newVehicle = await VehicleModel.create({
                 name,
@@ -33,7 +31,7 @@ const addVehicle = async (req, res) => {
             res.status(201).json({ message: 'Vehicle added successfully', vehicle: newVehicle });
         } catch (createError) {
             console.error('Error creating vehicle:', createError);
-            if (createError.code === '23505') { // Unique violation
+            if (createError.code === '23505') {
                 return res.status(400).json({ message: 'Registration number already exists.' });
             }
             throw createError;
@@ -54,7 +52,6 @@ const assignDriver = async (req, res) => {
             return res.status(400).json({ message: 'driver_id and owner_id are required.' });
         }
 
-        // 1. Verify Vehicle exists and belongs to owner
         const vehicle = await VehicleModel.findById(vehicleId);
 
         if (!vehicle) {
@@ -65,7 +62,6 @@ const assignDriver = async (req, res) => {
             return res.status(403).json({ message: 'You are not the owner of this vehicle.' });
         }
 
-        // 2. Verify Driver exists and has role 'driver'
         const driver = await UserModel.findById(driver_id);
 
         if (!driver) {
@@ -76,7 +72,6 @@ const assignDriver = async (req, res) => {
             return res.status(400).json({ message: 'Selected user is not a driver.' });
         }
 
-        // 3. Update Vehicle
         const updatedVehicle = await VehicleModel.update(vehicleId, { driver_id });
 
         res.status(200).json({ message: 'Driver assigned successfully', vehicle: updatedVehicle });

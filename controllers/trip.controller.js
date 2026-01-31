@@ -5,12 +5,10 @@ const createTrip = async (req, res) => {
     try {
         const { customer_id, vehicle_id, start_date, location, distance_km, passengers } = req.body;
 
-        // Validation
         if (!customer_id || !vehicle_id || !start_date || !location || !distance_km || !passengers) {
             return res.status(400).json({ message: 'All fields are required.' });
         }
 
-        // 1. Check Vehicle Availability and Capacity
         const vehicle = await VehicleModel.findById(vehicle_id);
 
         if (!vehicle) {
@@ -25,7 +23,6 @@ const createTrip = async (req, res) => {
             return res.status(400).json({ message: `Passengers exceed vehicle capacity of ${vehicle.allowed_passengers}.` });
         }
 
-        // 2. Create Trip
         const newTrip = await TripModel.create({
             customer_id,
             vehicle_id,
@@ -36,7 +33,6 @@ const createTrip = async (req, res) => {
             isCompleted: false
         });
 
-        // 3. Update Vehicle Availability
         await VehicleModel.update(vehicle_id, { isAvailable: false });
 
         res.status(201).json({ message: 'Trip created successfully', trip: newTrip });
@@ -81,13 +77,10 @@ const deleteTrip = async (req, res) => {
     try {
         const { tripId } = req.params;
 
-        // Check trip status first to release vehicle if needed
         const trip = await TripModel.findById(tripId);
 
-        // Delete trip
         await TripModel.delete(tripId);
 
-        // Release vehicle if trip was not completed
         if (!trip.isCompleted) {
             await VehicleModel.update(trip.vehicle_id, { isAvailable: true });
         }
@@ -106,27 +99,22 @@ const endTrip = async (req, res) => {
     try {
         const { tripId } = req.params;
 
-        // 1. Get Trip Details
         const trip = await TripModel.findById(tripId);
 
         if (trip.isCompleted) {
             return res.status(400).json({ message: 'Trip is already completed.' });
         }
 
-        // 2. Get Vehicle Details (Rate per km)
         const vehicle = await VehicleModel.findById(trip.vehicle_id);
 
-        // 3. Calculate Cost
         const tripCost = trip.distance_km * vehicle.rate_per_km;
 
-        // 4. Update Trip
         const updatedTrip = await TripModel.update(tripId, {
             isCompleted: true,
             tripCost: tripCost,
             end_date: new Date().toISOString()
         });
 
-        // 5. Update Vehicle Availability
         await VehicleModel.update(trip.vehicle_id, { isAvailable: true });
 
         res.status(200).json({

@@ -8,7 +8,7 @@ class UserModel {
             .eq('email', email)
             .single();
 
-        if (error && error.code !== 'PGRST116') { // PGRST116 is 'not found'
+        if (error && error.code !== 'PGRST116') {
             throw error;
         }
         return data;

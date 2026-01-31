@@ -3,7 +3,7 @@ const rateLimitMap = new Map();
 const rateLimiter = (req, res, next) => {
     const ip = req.ip;
     const currentTime = Date.now();
-    const WINDOW_SIZE_IN_MS = 60 * 1000; // 1 minute
+    const WINDOW_SIZE_IN_MS = 60 * 1000;
     const MAX_REQUESTS = 3;
 
     if (!rateLimitMap.has(ip)) {
@@ -12,7 +12,6 @@ const rateLimiter = (req, res, next) => {
 
     const timestamps = rateLimitMap.get(ip);
 
-    // Filter out timestamps older than the window (1 minute)
     const recentTimestamps = timestamps.filter(timestamp => currentTime - timestamp < WINDOW_SIZE_IN_MS);
     rateLimitMap.set(ip, recentTimestamps);
 
